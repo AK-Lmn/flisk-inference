@@ -27,6 +27,28 @@ function make(extra: Partial<Parameters<typeof createPortal>[0]> = {}) {
 }
 const req = (path: string, init: RequestInit & { cookie?: string } = {}) =>
   new Request(BASE + path, { ...init, headers: { ...(init.cookie ? { cookie: init.cookie } : {}), ...(init.headers as Record<string, string> | undefined) } });
+
+it("revalidates the public home page without caching session API responses", async () => {
+  let html = "<h1>Inference</h1>";
+  const portal = make({ indexHtml: () => html });
+  const first = await portal.fetch(req("/"));
+  const tag = first.headers.get("etag");
+  expect(first.headers.get("cache-control")).toBe("public, max-age=300");
+  expect(tag).toMatch(/^W\/"[a-f0-9]{64}"$/);
+  const repeat = await portal.fetch(req("/", { headers: { "if-none-match": `"other", ${tag}` } }));
+  expect(repeat.status).toBe(304);
+  expect(await repeat.text()).toBe("");
+  const head = await portal.fetch(req("/", { method: "HEAD" }));
+  expect(head.headers.get("etag")).toBe(tag);
+  expect(await head.text()).toBe("");
+  html = "<h1>New Inference</h1>";
+  const changed = await portal.fetch(req("/", { headers: { "if-none-match": tag! } }));
+  expect(changed.status).toBe(200);
+  expect(changed.headers.get("etag")).not.toBe(tag);
+  expect(await changed.text()).toBe(html);
+  const api = await portal.fetch(req("/api/me"));
+  expect(api.headers.get("cache-control")).toBe("no-store");
+});
 async function login(portal: ReturnType<typeof make>) {
   const res = await portal.fetch(req("/auth/dev"));
   expect(res.status).toBe(302);

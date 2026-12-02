@@ -220,8 +220,16 @@ export function createPortal(opts: PortalOptions) {
     }
     if (read && path === "/zh/")
       return bodyFor(new Response(zhPage(await opts.indexHtml(), opts.publicUrl), { headers: { "content-type": "text/html; charset=utf-8", "content-language": "zh-Hans" } }));
-    if (read && path === "/")
-      return bodyFor(new Response(await opts.indexHtml(), { headers: { "content-type": "text/html; charset=utf-8" } }));
+    if (read && path === "/") {
+      const html = await opts.indexHtml();
+      const tag = `"${sha(html)}"`;
+      const headers = { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300", etag: `W/${tag}` };
+      const matches = req.headers.get("if-none-match")?.split(",").some((value) => {
+        const candidate = value.trim();
+        return candidate === "*" || candidate.replace(/^W\//, "") === tag;
+      });
+      return new Response(matches || req.method === "HEAD" ? null : html, { status: matches ? 304 : 200, headers });
+    }
     // The model picker: a small page that other *.flisk.si sites put in an iframe (frame-ancestors below), and the script that does it.
     if (read && opts.ownProviders && path === "/picker")
       return bodyFor(new Response(pickerHtml(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
