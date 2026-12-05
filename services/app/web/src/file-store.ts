@@ -33,6 +33,12 @@ export function fileStore(dataDir: string): Store {
         const d = ((k.daily ??= {})[day] ??= { requests: 0, input: 0, output: 0 });
         d.requests++; d.input += use.input; d.output += use.output;
       }
+      if (use.choice) {
+        // /v1/choices: its own budget, so the chat totals and neurons do not move.
+        (db.choices ??= {})[day] = (db.choices[day] ?? 0) + 1;
+        for (const x of Object.keys(db.choices)) if (x < new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)) delete db.choices[x];
+        return;
+      }
       if (use.own) return;
       (db.total ??= {})[day] = (db.total[day] ?? 0) + 1;
       if (use.neurons) {
@@ -41,6 +47,7 @@ export function fileStore(dataDir: string): Store {
         for (const x of Object.keys(db.neurons)) if (x < new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)) delete db.neurons[x];
       }
     }),
+    async choicesToday(day) { await chain; return read().choices?.[day] ?? 0; },
     fallbackToday: async (keyId, day) => { await chain; const f = read().fallback?.[day]; return { requests: f?.requests[keyId] ?? 0, neurons: f?.neurons ?? 0 }; },
     fallbackUse: (keyId, day, neurons) => tx((db) => {
       const fb = (db.fallback ??= {});
