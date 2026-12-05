@@ -61,6 +61,13 @@ STT_BASE_MODEL = "@cf/openai/whisper-large-v3-turbo"
 STT_DAILY_LIMIT = "200"
 STT_PER_LOGIN_DAILY_LIMIT = "20"
 
+# Image generation (POST /v1/images/generate, FLUX.1 schnell on Workers AI). Its own caps, counted per UTC day and separate from chat.
+# IMAGE_PER_LOGIN_DAILY_LIMIT: draws per login a day (default 6). IMAGE_DAILY_LIMIT: draws for everybody a day (default 40). "0" allows no draws.
+# Its neurons are NOT in DAILY_NEURONS, so keep IMAGE_DAILY_LIMIT small enough for the account's free allowance. Needs migrations/0007_image_draws.sql.
+IMAGE_BASE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
+IMAGE_PER_LOGIN_DAILY_LIMIT = "6"
+IMAGE_DAILY_LIMIT = "40"
+
 # Problems go to traces.flisk.si (flisk-sh/traces). Secret TRACE_KEY is this app's key there.
 [[services]]
 binding = "TRACES"
