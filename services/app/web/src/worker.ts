@@ -4,6 +4,7 @@ import { type D1, d1Store } from "./d1-store";
 import { browserModelsResponse } from "./browser-models";
 import { runnerResponse } from "./browser-runner";
 import { catalogResponse } from "./catalog";
+import { createStt } from "./stt";
 import { CHOICES_DEFAULT_DAILY_LIMIT, CHOICES_DEFAULT_MODEL } from "./choices";
 import { agentUpstream } from "./anthropic";
 import { gatewayOverflow, openaiUpstream } from "./openai";
@@ -21,6 +22,7 @@ interface Env {
   AGENT_MODEL?: string; AGENT_BASE_MODEL?: string; AGENT_DAILY_LIMIT?: string; OPENROUTER_API_KEY?: string; AGENT_FALLBACK_MODEL?: string; // POST /v1/messages (Anthropic format)
   OPENAI_API_KEY?: string; OPENAI_MODEL?: string; OPENAI_DAILY_LIMIT?: string; // overflow on OpenAI when the free allowance is used up
   OMNIROUTE_API_KEY?: string; OMNIROUTE_BASE_URL?: string; OMNIROUTE_MODEL?: string; OMNIROUTE_DAILY_LIMIT?: string; // or on an OmniRoute gateway (wins over OpenAI)
+  STT_BASE_MODEL?: string; STT_DAILY_LIMIT?: string; STT_PER_LOGIN_DAILY_LIMIT?: string; // POST /v1/audio/transcribe (stt.ts): its own budget
   FALLBACK_MODEL?: string; FALLBACK_BASE_MODEL?: string; FALLBACK_DAILY_LIMIT?: string; FALLBACK_DAILY_NEURONS?: string; // small fallback chat model with its own limits (src/fallback.ts)
 }
 type Bindings = Env & TraceEnv;
@@ -99,6 +101,8 @@ function handle(req: Request, env: Env): Promise<Response> {
           preludes: { [env.PUBLIC_MODEL]: parseModelfile(modelfile), ...(env.CHAT_MODEL ? { [env.CHAT_MODEL]: [] } : {}), ...(largeBase ? { [env.LARGE_MODEL as string]: [] } : {}) } }) } : undefined,
       ownProviders: { publicModel: env.PUBLIC_MODEL, preludes: { [env.PUBLIC_MODEL]: parseModelfile(modelfile), ...(env.CHAT_MODEL ? { [env.CHAT_MODEL]: [] } : {}), ...(largeBase ? { [env.LARGE_MODEL as string]: [] } : {}) } },
       agent: env.AGENT_MODEL && env.AGENT_BASE_MODEL ? { run: agentUpstream({ ai: env.AI, model: env.AGENT_BASE_MODEL, publicModel: env.AGENT_MODEL, fallback: env.OPENROUTER_API_KEY ? { key: env.OPENROUTER_API_KEY, model: (env.AGENT_FALLBACK_MODEL || "google/gemma-4-31b-it:free").split(",").map((m) => m.trim()).filter(Boolean) } : undefined }), dailyLimit: Number(env.AGENT_DAILY_LIMIT) || 500, maxBody: 8 * 1024 * 1024 } : undefined,
+      // Speech to text (stt.ts): Whisper on Workers AI. Defaults are placeholders that need a decision (see wrangler.toml).
+      stt: createStt({ ai: env.AI, model: env.STT_BASE_MODEL || "@cf/openai/whisper-large-v3-turbo", dailyLimit: Number(env.STT_DAILY_LIMIT) || 200, perLoginDailyLimit: Number(env.STT_PER_LOGIN_DAILY_LIMIT) || 20 }),
       // POST /v1/choices: Workers AI only (no overflow), its own call budget, not in the chat totals or neurons.
       choices: { run: (model, input, options) => env.AI.run(model, input, options), model: env.CHOICES_BASE_MODEL || CHOICES_DEFAULT_MODEL, dailyLimit: Number(env.CHOICES_DAILY_LIMIT) || CHOICES_DEFAULT_DAILY_LIMIT },
       fallback: fallback && { publicModel: fallback.publicModel, dailyLimit: fallback.dailyLimit, dailyNeurons: fallback.dailyNeurons, perInputToken: fbIn, perOutputToken: fbOut, maxOutputTokens: 1024,
