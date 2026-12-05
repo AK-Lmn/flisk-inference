@@ -1,6 +1,7 @@
 // The portal's storage on Cloudflare D1 (migrations/0002_tables.sql). Every write is one statement (or one batch) that
 // changes one row or adds to a counter, so overlapping requests cannot undo each other.
 import type { Db, Key, ProviderRow, Store, User } from "./portal";
+import type { VisionCounter } from "./vision";
 
 export interface D1Statement { bind(...v: unknown[]): D1Statement; first<T>(): Promise<T | null>; run(): Promise<unknown>; all<T>(): Promise<{ results: T[] }> }
 export interface D1 { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown> }
@@ -92,6 +93,28 @@ export function d1Store(db: D1, secret: () => string): Store {
     async choicesToday(day) {
       const r = await db.prepare("SELECT requests FROM choice_days WHERE day = ?").bind(day).first<{ requests: number }>();
       return r?.requests ?? 0;
+    },
+  };
+}
+
+/** The vision counters (migrations/0008_vision.sql), read and added to by one statement each. See VisionCounter in src/vision.ts. */
+export function d1VisionCounter(db: D1): VisionCounter {
+  return {
+    async count(keyId, day) {
+      const [k, t] = await Promise.all([
+        db.prepare("SELECT requests FROM vision_days WHERE key_id = ? AND day = ?").bind(keyId, day).first<{ requests: number }>(),
+        db.prepare("SELECT requests FROM vision_totals WHERE day = ?").bind(day).first<{ requests: number }>(),
+      ]);
+      return { key: k?.requests ?? 0, total: t?.requests ?? 0 };
+    },
+    async record(keyId, day) {
+      const prune = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+      await db.batch([
+        db.prepare("INSERT INTO vision_days (key_id, day, requests) VALUES (?, ?, 1) ON CONFLICT(key_id, day) DO UPDATE SET requests = requests + 1").bind(keyId, day),
+        db.prepare("INSERT INTO vision_totals (day, requests) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET requests = requests + 1").bind(day),
+        db.prepare("DELETE FROM vision_days WHERE day < ?").bind(prune),
+        db.prepare("DELETE FROM vision_totals WHERE day < ?").bind(prune),
+      ]);
     },
   };
 }
